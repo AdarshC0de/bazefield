@@ -8,7 +8,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <style>
 :root{--bg:#f3f6f4;--ink:#16302b;--mute:#5f7570;--line:#d3ded9;--panel:#fff;--accent:#0d7a5f}
-@media(prefers-color-scheme:dark){:root{--bg:#0f1b19;--ink:#e3efec;--mute:#8fa8a2;--line:#27403b;--panel:#16272440;--accent:#3fc9a2}}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1b19;--ink:#e3efec;--mute:#8fa8a2;--line:#27403b;--panel:#162724;--accent:#3fc9a2}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
 header{padding:20px 28px;border-bottom:1px solid var(--line)}
@@ -52,7 +52,7 @@ details{margin-top:12px}
   </select>
   <label for="kind">Data</label>
   <select id="kind"><option value="actual">Actual</option><option value="schedule">Schedule</option></select>
-  <label for="point">Point (blank = auto)</label><input id="point" list="pts" placeholder="auto"><datalist id="pts"></datalist>
+  <label for="point">Point (blank = configured tag)</label><input id="point" list="pts" placeholder="blank = each plant's tag"><datalist id="pts"></datalist>
   <label for="agg">Aggregate</label>
   <select id="agg">
     <option>TIMEAVERAGE</option><option>AVERAGE</option><option>MAXIMUM</option><option>MINIMUM</option><option>TOTAL</option><option>END</option>
@@ -68,7 +68,7 @@ details{margin-top:12px}
 </main>
 <script>
 const $ = s => document.querySelector(s);
-const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = ms => new Date(ms).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour12: false });
 const num = v => v == null ? '' : Number(v).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 let plants = [], data = {}, chart;
@@ -84,11 +84,11 @@ fetch('/api/plants').then(r => r.json()).then(async d => {
   const kind = c => c === 22 ? 'solar' : c === 21 ? 'wind' : c === 28 ? 'substation' : c === 2 ? 'fleet' : '';
   $('#plants').innerHTML = plants.map(p => {
     const on = ![2, 28].includes(p.category);
-    return `<div class="plant"><input type="checkbox" class="pc" id="p-${p.id}" value="${p.id}" ${on ? 'checked' : ''}><label for="p-${p.id}" style="margin:0;color:inherit">${esc(p.name)} <span style="color:var(--mute);font-size:12px">${kind(p.category)}</span></label></div>`;
+    return `<div class="plant"><input type="checkbox" class="pc" id="p-${esc(p.id)}" value="${esc(p.id)}" ${on ? 'checked' : ''}><label for="p-${esc(p.id)}" style="margin:0;color:inherit">${esc(p.name)} <span style="color:var(--mute);font-size:12px">${kind(p.category)}</span></label></div>`;
   }).join('');
   document.querySelectorAll('.pc').forEach(c => c.onchange = syncAll);
   syncAll();
-  $('#msg').textContent = `${plants.length} plants found automatically. Pick dates and load.`;
+  $('#msg').textContent = `${plants.length} plants loaded (${d.source || 'auto'}). Pick dates and load.`;
   const first = plants.find(p => ![2, 28].includes(p.category)) || plants[0];
   const pr = await (await fetch('/api/points?objectId=' + first.id)).json();
   $('#pts').innerHTML = (pr.points || []).map(p => `<option value="${esc(p.schema)}">${esc(p.desc)}</option>`).join('');
@@ -116,8 +116,9 @@ function render(ids) {
   const stamps = [...new Set(sel.flatMap(s => s.rows.map(r => r.ts)))].sort((a, b) => a - b);
   const maps = Object.fromEntries(sel.map(s => [s.id, new Map(s.rows.map(r => [r.ts, r.value]))]));
   const errs = sel.filter(s => s.error).map(s => `${s.name}: ${s.error}`);
+  const warns = sel.filter(s => s.warn).map(s => `${s.name}: ${s.warn}`);
   $('#msg').className = errs.length ? 'err' : '';
-  $('#msg').textContent = errs.length ? errs.join(' | ') : `${stamps.length} time steps loaded.`;
+  $('#msg').textContent = (errs.length ? errs.join(' | ') : `${stamps.length} time steps loaded.`) + (warns.length ? ' ⚠ ' + warns.join(' | ') : '');
   $('#raw').innerHTML = sel.filter(s => s.raw || s.candidates?.length).map(s =>
     `<details><summary>${esc(s.name)}: ${esc(s.point || '')}, candidate points / raw response</summary><pre>${esc((s.candidates || []).join('\n'))}${s.raw ? '\n\n' + esc(s.raw) : ''}</pre></details>`).join('');
   if (chart) chart.destroy();
